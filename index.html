@@ -1,3 +1,241 @@
-[https://github.com/zeliachen1505-sudo/Eco-Arcade.git]
-(https://github.com/zeliachen1505-sudo/Eco-Arcade.git)
-)
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Eco Arcade</title>
+<style>
+  body { margin:0; font-family:Arial,sans-serif; background:#FFF9C4; color:#111; text-align:center; padding:14px; }
+  .box { max-width:440px; margin:0 auto; }
+  h1 { color:#D32F2F; margin:6px 0; }
+  h2 { color:#1565C0; margin:6px 0; }
+  input, button { width:100%; padding:11px; margin:6px 0; font-size:16px; font-weight:bold; border:2px solid #111; border-radius:8px; box-sizing:border-box; }
+  .red { background:#E53935; color:#fff; }
+  .blue { background:#1E88E5; color:#fff; }
+  .yellow { background:#FDD835; color:#111; }
+  .card { background:#fff; border:2px solid #111; border-radius:8px; padding:10px; margin:8px 0; text-align:left; font-size:14px; }
+  .hidden { display:none; }
+  .shake { animation: shake 0.25s; }
+  @keyframes shake {
+    0%,100% { transform:translateX(0); }
+    25% { transform:translateX(-8px); }
+    75% { transform:translateX(8px); }
+  }
+</style>
+</head>
+<body>
+<div class="box" id="app">
+  <!-- MENU -->
+  <div id="menu">
+    <h1>ECO ARCADE</h1>
+    <input id="player" value="P1" maxlength="10" placeholder="Player Tag">
+    <button class="red" onclick="startGame('BIN BLITZ')">1. BIN BLITZ</button>
+    <button class="blue" onclick="startGame('TRASH FISHING')">2. TRASH FISHING</button>
+    <button class="yellow" onclick="startGame('ECO QUIZ')">3. ECO QUIZ</button>
+    <button class="blue" onclick="show('guide')">HOW TO PLAY</button>
+    <div class="card"><b>LIVE BOARD</b><div id="boardMenu">Loading...</div></div>
+  </div>
+
+  <!-- GUIDE -->
+  <div id="guide" class="hidden">
+    <h2>HOW TO PLAY</h2>
+    <div class="card">
+      <b>Bin Blitz:</b> Pick the right bin (+10 / -5).<br><br>
+      <b>Trash Fishing:</b> Tap <b>CATCH TRASH</b> (+10) or <b>AVOID FISH</b> (-10) as items appear.<br><br>
+      <b>Eco Quiz:</b> Pick the right eco answer (+10 / -5).
+    </div>
+    <button class="yellow" onclick="goMenu()">BACK</button>
+  </div>
+
+  <!-- GAME -->
+  <div id="game" class="hidden">
+    <h2 id="gameTitle">GAME</h2>
+    <div><span id="timer">Time: 20s</span> | <span id="scoreTxt">Score: 0</span></div>
+    <div class="card" id="prompt" style="text-align:center;font-size:18px;font-weight:bold;"></div>
+    <div id="choices"></div>
+    <div id="msg" style="font-weight:bold;min-height:22px;color:#D32F2F;"></div>
+    <button class="yellow" onclick="goMenu()">QUIT</button>
+  </div>
+
+  <!-- END -->
+  <div id="end" class="hidden">
+    <h1>TIME'S UP!</h1>
+    <h2 id="finalTxt">Score: 0</h2>
+    <div class="card" id="factTxt"></div>
+    <div class="card"><b>LIVE BOARD</b><div id="boardEnd">Syncing...</div></div>
+    <button class="red" onclick="goMenu()">MAIN MENU</button>
+  </div>
+</div>
+
+<script>
+const SUPABASE_URL = "https://uqgcprnlyrklxwgkogub.supabase.co";
+const SUPABASE_KEY = "PASTE_YOUR_ANON_KEY_HERE";
+
+const binData = [
+  { q: "Empty plastic bottle", a: "Recycle" },
+  { q: "Banana peel", a: "General" },
+  { q: "Used battery", a: "E-waste" },
+  { q: "Clean cardboard box", a: "Recycle" },
+  { q: "Greasy pizza box", a: "General" },
+  { q: "Broken phone", a: "E-waste" }
+];
+
+const fishData = [
+  { q: "Floating Plastic Bag", good: true },
+  { q: "Cute Clownfish", good: false },
+  { q: "Old Drink Can", good: true },
+  { q: "Sea Turtle", good: false },
+  { q: "Plastic Straw", good: true }
+];
+
+const quizData = [
+  { q: "Where do used batteries go?", opts: ["E-Waste Point", "Blue Bin", "River"], ans: 0 },
+  { q: "Before recycling a bottle, you should:", opts: ["Empty & Rinse", "Leave Food Inside", "Burn It"], ans: 0 },
+  { q: "Greasy food boxes belong in:", opts: ["General Waste", "Paper Recycling", "Ocean"], ans: 0 }
+];
+
+const facts = [
+  "Recycling right keeps clean materials out of landfills.",
+  "Removing plastic from waterways protects marine animals.",
+  "E-waste points safely handle batteries and old gadgets."
+];
+
+let mode = "", score = 0, sec = 20, loop = null, current = null;
+
+function show(id) {
+  ["menu", "guide", "game", "end"].forEach(x => document.getElementById(x).classList.add("hidden"));
+  document.getElementById(id).classList.remove("hidden");
+}
+
+function goMenu() {
+  clearInterval(loop);
+  show("menu");
+  loadBoard();
+}
+
+function wrong() {
+  score = Math.max(0, score - 5);
+  document.getElementById("scoreTxt").textContent = "Score: " + score;
+  const app = document.getElementById("app");
+  app.classList.remove("shake");
+  void app.offsetWidth;
+  app.classList.add("shake");
+}
+
+function startGame(m) {
+  clearInterval(loop);
+  mode = m; score = 0; sec = 20;
+  document.getElementById("gameTitle").textContent = mode;
+  document.getElementById("scoreTxt").textContent = "Score: 0";
+  document.getElementById("timer").textContent = "Time: 20s";
+  document.getElementById("msg").textContent = "";
+  show("game");
+  nextTurn();
+  loop = setInterval(() => {
+    sec--;
+    document.getElementById("timer").textContent = "Time: " + sec + "s";
+    if (sec <= 0) finishGame();
+  }, 1000);
+}
+
+function nextTurn() {
+  const c = document.getElementById("choices");
+  c.innerHTML = "";
+  if (mode === "BIN BLITZ") {
+    current = binData[Math.floor(Math.random() * binData.length)];
+    document.getElementById("prompt").textContent = current.q;
+    ["Recycle", "General", "E-waste"].forEach((cat, i) => {
+      const b = document.createElement("button");
+      b.className = ["blue", "yellow", "red"][i];
+      b.textContent = cat;
+      b.onclick = () => {
+        if (cat === current.a) { score += 10; document.getElementById("msg").textContent = "+10 Nice!"; }
+        else { wrong(); document.getElementById("msg").textContent = "-5 Try again!"; }
+        document.getElementById("scoreTxt").textContent = "Score: " + score;
+        nextTurn();
+      };
+      c.appendChild(b);
+    });
+  } else if (mode === "TRASH FISHING") {
+    current = fishData[Math.floor(Math.random() * fishData.length)];
+    document.getElementById("prompt").textContent = "Spotted: " + current.q;
+    const b1 = document.createElement("button");
+    b1.className = "red"; b1.textContent = "NET IT (+10)";
+    b1.onclick = () => {
+      if (current.good) { score += 10; document.getElementById("msg").textContent = "+10 Trash caught!"; }
+      else { wrong(); document.getElementById("msg").textContent = "-5 That's marine life!"; }
+      document.getElementById("scoreTxt").textContent = "Score: " + score;
+      nextTurn();
+    };
+    const b2 = document.createElement("button");
+    b2.className = "blue"; b2.textContent = "LEAVE IT";
+    b2.onclick = () => {
+      if (!current.good) { score += 10; document.getElementById("msg").textContent = "+10 Safe!"; }
+      else { wrong(); document.getElementById("msg").textContent = "-5 That was trash!"; }
+      document.getElementById("scoreTxt").textContent = "Score: " + score;
+      nextTurn();
+    };
+    c.appendChild(b1); c.appendChild(b2);
+  } else {
+    current = quizData[Math.floor(Math.random() * quizData.length)];
+    document.getElementById("prompt").textContent = current.q;
+    current.opts.forEach((opt, i) => {
+      const b = document.createElement("button");
+      b.className = ["blue", "yellow", "red"][i];
+      b.textContent = opt;
+      b.onclick = () => {
+        if (i === current.ans) { score += 10; document.getElementById("msg").textContent = "+10 Correct!"; }
+        else { wrong(); document.getElementById("msg").textContent = "-5 Not quite!"; }
+        document.getElementById("scoreTxt").textContent = "Score: " + score;
+        nextTurn();
+      };
+      c.appendChild(b);
+    });
+  }
+}
+
+async function finishGame() {
+  clearInterval(loop);
+  show("end");
+  document.getElementById("finalTxt").textContent = "Score: " + score;
+  document.getElementById("factTxt").textContent = "Eco Tip: " + facts[Math.floor(Math.random() * facts.length)];
+  const player = (document.getElementById("player").value || "P1").trim().toUpperCase();
+
+  if (SUPABASE_KEY && !SUPABASE_KEY.includes("PASTE_YOUR_ANON_KEY_HERE")) {
+    await fetch(`${SUPABASE_URL}/rest/v1/eco_scores`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "apikey": SUPABASE_KEY,
+        "Authorization": "Bearer " + SUPABASE_KEY,
+        "Prefer": "return=minimal"
+      },
+      body: JSON.stringify({ player, game: mode, score })
+    });
+  }
+  loadBoard();
+}
+
+async function loadBoard() {
+  let html = "No scores yet.";
+  if (!SUPABASE_KEY || SUPABASE_KEY.includes("PASTE_YOUR_ANON_KEY_HERE")) {
+    html = "Paste your Supabase anon key in index.html to enable live scores.";
+  } else {
+    const r = await fetch(`${SUPABASE_URL}/rest/v1/eco_scores?order=score.desc&limit=8`, {
+      headers: { "apikey": SUPABASE_KEY, "Authorization": "Bearer " + SUPABASE_KEY }
+    });
+    if (r.ok) {
+      const rows = await r.json();
+      if (rows.length) {
+        html = rows.map((row, idx) => `#${idx + 1} <b>${row.player}</b> - ${row.score} pts (${row.game})`).join("<br>");
+      }
+    }
+  }
+  document.getElementById("boardMenu").innerHTML = html;
+  document.getElementById("boardEnd").innerHTML = html;
+}
+
+loadBoard();
+</script>
+</body>
+</html>
