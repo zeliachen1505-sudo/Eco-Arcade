@@ -40,8 +40,8 @@
       border-radius: 12px; cursor: pointer; touch-action: manipulation; box-shadow: 0 3px 0 #0F172A;
     }
     button:active { transform: translateY(2px); box-shadow: 0 1px 0 #0F172A; }
-    .exit-btn {
-      padding: 8px; font-size: 14px; background: #FFFFFF; color: #0F172A;
+    .quit-btn {
+      padding: 9px; font-size: 15px; margin-top: 4px;
     }
     .red { background: #E53935; color: #FFFFFF; }
     .yellow { background: #FDD835; color: #0F172A; }
@@ -135,7 +135,7 @@
       <button class="red" onclick="checkBin('E-waste')">E-WASTE POINT</button>
     </div>
     <div id="binMsg"></div>
-    <button class="exit-btn" onclick="showMenu()">EXIT TO MENU</button>
+    <button class="yellow quit-btn" onclick="showMenu()">QUIT</button>
   </div>
 
   <!-- GAME 2: TRASH FISHING -->
@@ -144,7 +144,7 @@
     <div class="hud"><span id="fishTime">Time: 30s</span><span id="fishScore">Score: 0</span></div>
     <div id="fishArena"><div id="net">🪝 [ NET ]</div></div>
     <div id="fishMsg">Drag finger anywhere to move net<br>Catch RUBBISH! Avoid FISH!</div>
-    <button class="exit-btn" onclick="showMenu()">EXIT TO MENU</button>
+    <button class="yellow quit-btn" onclick="showMenu()">QUIT</button>
   </div>
 
   <!-- GAME 3: ECO QUIZ -->
@@ -154,7 +154,7 @@
     <div id="quizQuestion"></div>
     <div id="quizChoices"></div>
     <div id="quizMsg"></div>
-    <button class="exit-btn" onclick="showMenu()">EXIT TO MENU</button>
+    <button class="yellow quit-btn" onclick="showMenu()">QUIT</button>
   </div>
 
   <!-- RESULTS -->
@@ -248,4 +248,223 @@
   function clearLoops() {
     clearInterval(gameLoop); clearInterval(spawnLoop);
     if (rafId) cancelAnimationFrame(rafId);
-    drops
+    drops.forEach(d => d.el.remove()); drops = [];
+  }
+
+  function triggerShake() {
+    const app = document.getElementById("app");
+    app.classList.remove("shake");
+    void app.offsetWidth;
+    app.classList.add("shake");
+  }
+
+  // --- 1. BIN BLITZ ---
+  function startBin() {
+    clearLoops(); lastGame = "BIN BLITZ"; score = 0; timeLeft = 30;
+    document.getElementById("binScore").textContent = "Score: 0";
+    document.getElementById("binTime").textContent = "Time: 30s";
+    document.getElementById("binMsg").textContent = "";
+    show("binScreen"); nextWaste();
+    gameLoop = setInterval(() => {
+      timeLeft--; document.getElementById("binTime").textContent = "Time: " + timeLeft + "s";
+      if (timeLeft <= 0) endGame();
+    }, 1000);
+  }
+
+  function nextWaste() {
+    currentWaste = wasteItems[Math.floor(Math.random() * wasteItems.length)];
+    document.getElementById("binItem").textContent = currentWaste.name;
+  }
+
+  function checkBin(cat) {
+    if (timeLeft <= 0 || !currentWaste) return;
+    if (cat === currentWaste.cat) {
+      score += 10; document.getElementById("binMsg").textContent = "Correct! +10";
+    } else {
+      score = Math.max(0, score - 5);
+      document.getElementById("binMsg").textContent = "Not quite! -5";
+      triggerShake();
+    }
+    document.getElementById("binScore").textContent = "Score: " + score;
+    nextWaste();
+  }
+
+  // --- 2. TRASH FISHING ---
+  function startFish() {
+    clearLoops(); lastGame = "TRASH FISHING"; score = 0; timeLeft = 30; netX = 50;
+    const arena = document.getElementById("fishArena"), net = document.getElementById("net");
+    net.style.left = "50%";
+    document.getElementById("fishScore").textContent = "Score: 0";
+    document.getElementById("fishTime").textContent = "Time: 30s";
+    document.getElementById("fishMsg").innerHTML = "Drag finger anywhere to move net<br>Catch RUBBISH! Avoid FISH!";
+    show("fishScreen");
+
+    const moveNet = x => {
+      const rect = arena.getBoundingClientRect();
+      netX = Math.max(12, Math.min(88, ((x - rect.left) / rect.width) * 100));
+      net.style.left = netX + "%";
+    };
+    arena.onpointermove = e => moveNet(e.clientX);
+    arena.onpointerdown = e => moveNet(e.clientX);
+
+    spawnLoop = setInterval(() => {
+      const isTrash = Math.random() < 0.7;
+      const el = document.createElement("div");
+      el.className = "drop";
+      el.textContent = isTrash
+        ? trashItems[Math.floor(Math.random() * trashItems.length)]
+        : marineLife[Math.floor(Math.random() * marineLife.length)];
+      el.style.color = isTrash ? "#D32F2F" : "#1565C0";
+      const x = 14 + Math.random() * 72;
+      el.style.left = x + "%"; el.style.top = "0px";
+      arena.appendChild(el);
+      drops.push({ el, x, y: 0, isTrash });
+    }, 650);
+
+    let lastTime = performance.now();
+    function tick(now) {
+      if (timeLeft <= 0 || lastGame !== "TRASH FISHING") return;
+      const dt = Math.min(0.05, (now - lastTime) / 1000); lastTime = now;
+      const h = arena.clientHeight;
+      for (let i = drops.length - 1; i >= 0; i--) {
+        const d = drops[i]; d.y += 240 * dt; d.el.style.top = d.y + "px";
+        if (d.y > h - 65 && d.y < h - 15 && Math.abs(d.x - netX) < 16) {
+          if (d.isTrash) {
+            score += 10;
+            document.getElementById("fishMsg").textContent = "Fished out trash! +10";
+          } else {
+            score = Math.max(0, score - 10);
+            document.getElementById("fishMsg").textContent = "Oops! You hooked a fish! -10";
+            triggerShake();
+          }
+          document.getElementById("fishScore").textContent = "Score: " + score;
+          d.el.remove(); drops.splice(i, 1);
+        } else if (d.y > h) { d.el.remove(); drops.splice(i, 1); }
+      }
+      rafId = requestAnimationFrame(tick);
+    }
+    rafId = requestAnimationFrame(tick);
+
+    gameLoop = setInterval(() => {
+      timeLeft--; document.getElementById("fishTime").textContent = "Time: " + timeLeft + "s";
+      if (timeLeft <= 0) endGame();
+    }, 1000);
+  }
+
+  // --- 3. ECO QUIZ ---
+  function startQuiz() {
+    clearLoops(); lastGame = "ECO QUIZ"; score = 0; timeLeft = 30;
+    document.getElementById("quizScore").textContent = "Score: 0";
+    document.getElementById("quizTime").textContent = "Time: 30s";
+    document.getElementById("quizMsg").textContent = "";
+    show("quizScreen"); nextQuiz();
+    gameLoop = setInterval(() => {
+      timeLeft--; document.getElementById("quizTime").textContent = "Time: " + timeLeft + "s";
+      if (timeLeft <= 0) endGame();
+    }, 1000);
+  }
+
+  function nextQuiz() {
+    currentQuiz = quizQuestions[Math.floor(Math.random() * quizQuestions.length)];
+    document.getElementById("quizQuestion").textContent = currentQuiz.q;
+    const colors = ["blue", "yellow", "red"];
+    const box = document.getElementById("quizChoices");
+    box.innerHTML = "";
+    currentQuiz.opts.forEach((opt, idx) => {
+      const btn = document.createElement("button");
+      btn.className = colors[idx % colors.length];
+      btn.textContent = opt;
+      btn.onclick = () => answerQuiz(idx);
+      box.appendChild(btn);
+    });
+  }
+
+  function answerQuiz(idx) {
+    if (timeLeft <= 0 || !currentQuiz) return;
+    if (idx === currentQuiz.ans) {
+      score += 10; document.getElementById("quizMsg").textContent = "Correct! +10";
+    } else {
+      score = Math.max(0, score - 5);
+      document.getElementById("quizMsg").textContent = "Not quite! -5";
+      triggerShake();
+    }
+    document.getElementById("quizScore").textContent = "Score: " + score;
+    nextQuiz();
+  }
+
+  function playAgain() {
+    if (lastGame === "BIN BLITZ") startBin();
+    else if (lastGame === "TRASH FISHING") startFish();
+    else startQuiz();
+  }
+
+  async function endGame() {
+    clearLoops(); show("resultsScreen");
+    document.getElementById("finalScore").textContent = "YOUR SCORE: " + score + " POINTS";
+    const f = facts[Math.floor(Math.random() * facts.length)];
+    const fb = document.getElementById("factBox");
+    fb.className = "card " + f.cls;
+    fb.innerHTML = `<div><b>${f.label}</b></div><div>${f.text}</div>`;
+
+    const player = (document.getElementById("playerInput").value || "P1").trim().toUpperCase().slice(0, 10);
+    saveLocal(player, lastGame, score);
+    await postScore(player, lastGame, score);
+    await fetchBoard();
+  }
+
+  function getLocal() {
+    try { return JSON.parse(localStorage.getItem(LOCAL_KEY) || "[]").sort((a, b) => b.score - a.score).slice(0, 8); }
+    catch (_) { return []; }
+  }
+
+  function saveLocal(player, game, pts) {
+    try {
+      const list = getLocal();
+      list.push({ player, game, score: pts });
+      list.sort((a, b) => b.score - a.score);
+      localStorage.setItem(LOCAL_KEY, JSON.stringify(list.slice(0, 8)));
+    } catch (_) {}
+  }
+
+  function renderRows(rows) {
+    if (!rows || !rows.length) return "No scores yet. Play a round!";
+    return rows.map((r, i) => `#${i + 1} <b>${r.player}</b> — ${r.score} pts [${r.game}]`).join("<br>");
+  }
+
+  async function postScore(player, game, pts) {
+    if (!SUPABASE_URL || !SUPABASE_KEY) return;
+    try {
+      await fetch(`${SUPABASE_URL.replace(/\/$/, "")}/rest/v1/eco_scores`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "apikey": SUPABASE_KEY,
+          "Prefer": "return=minimal"
+        },
+        body: JSON.stringify({ player, game, score: pts })
+      });
+    } catch (_) {}
+  }
+
+  async function fetchBoard() {
+    if (!SUPABASE_URL || !SUPABASE_KEY) {
+      boardHtml = renderRows(getLocal());
+    } else {
+      try {
+        const res = await fetch(`${SUPABASE_URL.replace(/\/$/, "")}/rest/v1/eco_scores?order=score.desc&limit=8`, {
+          headers: { "apikey": SUPABASE_KEY }
+        });
+        if (res.ok) boardHtml = renderRows(await res.json());
+        else boardHtml = renderRows(getLocal());
+      } catch (_) { boardHtml = renderRows(getLocal()); }
+    }
+    document.getElementById("menuBoard").innerHTML = "<b>LIVE BOARD</b><br>" + boardHtml;
+    document.getElementById("resultsBoard").innerHTML = boardHtml;
+    document.getElementById("fullBoard").innerHTML = boardHtml;
+  }
+
+  setInterval(() => { if (timeLeft <= 0 || !gameLoop) fetchBoard(); }, 5000);
+  fetchBoard();
+</script>
+</body>
+</html>
